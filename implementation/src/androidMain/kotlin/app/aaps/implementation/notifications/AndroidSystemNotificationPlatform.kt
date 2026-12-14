@@ -84,13 +84,15 @@ class AndroidSystemNotificationPlatform(
     override fun show(notification: AapsNotification, title: String) {
         ensureStarted()
         if (notification.level == NotificationLevel.URGENT && notification.sound != null) {
+            // A swipe dismisses an actionless alarm in the registry, which stops its sound, as Dismiss in the app
+            // does. An alarm with unanswered actions gets no delete intent: its notification stays ongoing, and a
+            // swipe (Android 14+ allows it in the shade) leaves the alarm alive, matching IosSystemNotificationPlatform.
             alarmNotificationManager().postSilentAlarmNotification(
                 notificationKey = notification.instanceKey,
                 title = title,
                 body = notification.text,
                 urgent = true,
-                // A swipe dismisses the alarm in the registry, which stops its sound, as Dismiss in the app does.
-                deleteIntent = deleteIntent(notification.instanceKey)
+                deleteIntent = if (notification.actions.isEmpty()) deleteIntent(notification.instanceKey) else null
             )
         } else if (preferences.get(BooleanKey.AlertUrgentAsAndroidNotification) && notification.actions.isEmpty()) {
             raiseSystemNotification(notification, title)

@@ -5,6 +5,7 @@ import app.aaps.plugins.automation.AutomationStrings
 import app.aaps.plugins.automation.asJsonObject
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.whenever
@@ -17,7 +18,7 @@ class TriggerTimeRangeTest : TriggerTestBase() {
     @BeforeEach
     fun mock() {
         now = 754 // in minutes from midnight
-        val nowMills = MidnightTime.calcMidnightPlusMinutes(now.toInt())
+        val nowMills = MidnightTime.plusMinutes(now.toInt(), TimeZone.currentSystemDefault())
         whenever(dateUtil.now()).thenReturn(nowMills)
     }
 
@@ -41,7 +42,7 @@ class TriggerTimeRangeTest : TriggerTestBase() {
         // 23:00 to 07:00 is stored as start > end; a night rule depends on this reading correctly.
         val t = TriggerTimeRange(triggerDeps).period(23 * 60, 7 * 60)
         for ((minutesSinceMidnight, expected) in listOf(23 * 60 + 20 to true, 5 * 60 to true, 12 * 60 + 34 to false, 7 * 60 + 10 to false, 22 * 60 + 50 to false)) {
-            whenever(dateUtil.now()).thenReturn(MidnightTime.calcMidnightPlusMinutes(minutesSinceMidnight))
+            whenever(dateUtil.now()).thenReturn(MidnightTime.plusMinutes(minutesSinceMidnight, TimeZone.currentSystemDefault()))
             assertThat(t.shouldRun()).isEqualTo(expected)
         }
     }

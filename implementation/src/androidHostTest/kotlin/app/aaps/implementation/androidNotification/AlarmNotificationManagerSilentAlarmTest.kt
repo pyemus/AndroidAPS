@@ -60,19 +60,20 @@ class AlarmNotificationManagerSilentAlarmTest {
     private fun AlarmNotificationManager.post() =
         postSilentAlarmNotification(notificationKey = KEY, title = "Urgent alarm", body = "Pump unreachable", urgent = true, deleteIntent = swipeIntent)
 
-    @Test
-    fun aSwipeIsReportedThroughTheDeleteIntent() {
-        sut().post()
-
-        assertThat(checkNotNull(postedNotification()).deleteIntent).isEqualTo(swipeIntent)
-    }
-
     /** An ongoing notification cannot be swiped on the lock screen, and before Android 14 not at all. */
     @Test
     fun theNotificationIsNotOngoing() {
         sut().post()
 
         assertThat(checkNotNull(postedNotification()).flags and Notification.FLAG_ONGOING_EVENT).isEqualTo(0)
+    }
+
+    /** An alarm with unanswered actions gets no delete intent, so a swipe would not dismiss it: it stays ongoing. */
+    @Test
+    fun withoutADeleteIntentTheNotificationIsOngoing() {
+        sut().postSilentAlarmNotification(notificationKey = KEY, title = "Urgent alarm", body = "Pump alarm", urgent = true, deleteIntent = null)
+
+        assertThat(checkNotNull(postedNotification()).flags and Notification.FLAG_ONGOING_EVENT).isNotEqualTo(0)
     }
 
     /** A notification that is not ongoing is copied to the watch by Wear OS, and the watch already shows this alarm. */

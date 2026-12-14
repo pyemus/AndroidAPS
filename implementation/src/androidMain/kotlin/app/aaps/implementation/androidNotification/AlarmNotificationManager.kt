@@ -45,7 +45,7 @@ import dev.zacsweers.metro.SingleIn
  *    through two `setAlarmClock` alarms (`scheduleScreenWakeAndLaunch`); without that permission only the
  *    screen stays dark. When the activity does launch it takes over the looping/ramped audio.
  *  - [postSilentAlarmNotification]: posts on a silent channel (heads-up and vibration). The sound comes
- *    from [AlarmSoundPlayer], which the caller starts. A swipe dismisses the alarm.
+ *    from [AlarmSoundPlayer], which the caller starts. A swipe dismisses an alarm without actions.
  * Channels are created on the first post rather than at construction - see the `channels` field. Both
  * posting methods touch it before building anything, so a post can still never race their creation.
  */
@@ -151,9 +151,10 @@ class AlarmNotificationManager(
      * a global cancel can iterate-and-clear in between, leaving the just-posted system
      * notification orphaned.
      * Note on dismissal outside the app: a swipe by the user comes back through the delete intent
-     * of [postSilentAlarmNotification] and ends in [cancelSoundAlarm], so the key is removed. The
-     * OS may also trim notifications under memory pressure, without a delete intent. In that
-     * rare case `activeSoundKeys` will hold stale entries until the next `cancelAlarm()`
+     * of [postSilentAlarmNotification], when it has one, and ends in [cancelSoundAlarm], so the key
+     * is removed. A swipe without a delete intent, and the OS trimming notifications under memory
+     * pressure, do not come back. In that case `activeSoundKeys` will hold stale entries until the
+     * next `cancelAlarm()`
      * (which is harmless — `mgr.cancel(id)` for a no-longer-active id is a no-op).
      */
     private val activeSoundKeys: MutableSet<Int> = mutableSetOf()
@@ -445,21 +446,25 @@ class AlarmNotificationManager(
      * notification provides shade/lock-screen visibility and a tap target to open the app.
      * Tracked in [activeSoundKeys], so [cancelSoundAlarm] / [cancelAlarm] clear it.
      *
-     * The user can swipe it away, also on the lock screen: it is not ongoing, and [deleteIntent] tells
-     * the registry, which dismisses the alarm and stops its sound, as Dismiss in the app does. Before,
-     * the only way to stop the sound was to open AAPS. "Clear all" in the shade does the same as a swipe.
+     * With a [deleteIntent] the user can swipe it away, also on the lock screen: it is not ongoing, and
+     * [deleteIntent] tells the registry, which dismisses the alarm and stops its sound, as Dismiss in the
+     * app does. Before, the only way to stop the sound was to open AAPS. "Clear all" in the shade does the
+     * same as a swipe. Without one (an alarm with actions the user has not answered yet) it stays ongoing,
+     * so it cannot be swiped on the lock screen. Android 14+ still lets the user swipe it from the shade;
+     * the alarm and its sound then go on in the app, as on iOS.
      * It is local only, because the watch shows this alarm itself and a copy from Wear OS would be a
      * second one.
      * @param notificationKey unique-per-AAPS-notification identifier (the `AapsNotification.instanceKey`)
      * @param urgent          true for URGENT-level alerts (stronger vibration)
-     * @param deleteIntent    sent by Android when the user swipes the notification away
+     * @param deleteIntent    sent by Android when the user swipes the notification away, or null when a swipe
+     *                        must not dismiss the alarm (it carries actions the user has not answered yet)
      */
     fun postSilentAlarmNotification(
         notificationKey: Int,
         title: String,
         body: String,
         urgent: Boolean,
-        deleteIntent: PendingIntent
+        deleteIntent: PendingIntent? = null
     ) {
         channels // created on first post, see the field
         val builder = NotificationCompat.Builder(context, if (urgent) CHANNEL_SILENT_URGENT else CHANNEL_SILENT)
@@ -470,6 +475,8 @@ class AlarmNotificationManager(
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            // Swipeable only when a swipe dismisses the alarm, see deleteIntent.
+            .setOngoing(deleteIntent == null)
             .setLocalOnly(true)
             .setAutoCancel(false)
             .setContentIntent(notificationHolderProvider().openAppIntent())
